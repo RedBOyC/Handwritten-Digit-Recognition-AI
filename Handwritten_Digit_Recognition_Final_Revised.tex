@@ -1,0 +1,2486 @@
+\documentclass[12pt, a4paper]{article}
+\usepackage{amsmath, amssymb, amsthm, mathtools}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage[colorlinks=true, linkcolor=black, urlcolor=blue, citecolor=blue]{hyperref}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\usetikzlibrary{positioning, arrows.meta}
+
+\title{Mathematical Foundations and Implementation of Feedforward Neural Network for AI Handwritten Digit Recognition}
+
+
+\author{Chockalingam Kumarappan}
+\date{\today}
+
+\begin{document}
+	\maketitle
+	\begin{abstract}
+		This undergraduate project explores the foundations and implementation of Deep Feedforward Neural Network used to train AI handwritten digit recognition tools. The network is developed from scratch in Python with an architecture: input layer with 784 neurons, 2 hidden layers with 128 and 64 neurons respectively, and an output layer with 10 neurons corresponding to the digits 0 to 9.
+		
+		The network is trained using mini-batch Stochastic Gradient Descent (SGD), where the gradients are derived through the Jacobian based backpropagation, achieving approximately 91.9\% accuracy on MNIST test dataset.
+	\end{abstract}
+	\section{Introduction}
+	The neural network behind the AI handwritten digit recognition performs classification of the input image into one of the 10 possible digits:
+	$$\{0,1,2,3,4,5,6,7,8,9\}$$
+	
+	It takes in a grayscale image $X_{i} \in \mathbb{R}^{28 \times 28}$, flattens it into a vector $x_{i} \in \mathbb{R}^{784}$. 
+	
+	The computational challenge comes from both the number of observations (data) and the number of parameters and their dimensions. MNIST~\cite{lecun1998} provides 60,000 training data and 10,000 test data, each of which are flattened to vectors of 784 dimensions. 
+	
+	This leads to the use of mini-batch SGD method when optimizing the weights and biases used in the neural network. This method preserves all of the input features while reducing the computational cost. By taking few samples over just taking 1 sample point, it also reduces the variance in the gradient results. 
+	
+	In this project, the objective is to investigate the mathematical foundations of neural networks, particularly matrix calculus, Jacobian matrices, and gradient-based optimization. 
+	
+	The implementation of this investigation would be done via Python code without relying on automatic differentiation frameworks.
+	
+	\section{Mathematical Preliminaries}
+	This section is about establishing the mathematical notations used throughout this paper. 
+	
+	\subsection{Vectors and Matrices}
+	\begin{definition}
+		$x_i \in \mathbb{R}^{n}$ is an $n$-dimensional column vector
+		$$x_i=\begin{pmatrix} x_{i,1} \\ 
+			x_{i,2}
+			\\ 
+			\vdots\\ 
+			x_{i,n} \end{pmatrix}$$
+		where each $x_{i,k} \in \mathbb{R}$ is the $k$-th component of the input image. In the context of the neural network, it is the $k$-th normalized pixel intensity of image $i$ with $n=784$. Thus, $x_i$ is the input vector for $i$-th observation. The transpose $x_{i}^{T}$ is the corresponding row vector.
+	\end{definition}
+	
+	\begin{definition}
+		$A=\begin{pmatrix}
+			a_{i,j}
+		\end{pmatrix} \in \mathbb{R}^{n \times m}$ where $1 \leq i \leq n$ and $1 \leq j \leq m$ where entry $a_{i,j}$ is the entry in the $i$-th row and $j$-th column of matrix $A$
+	\end{definition}
+	For MNIST images, the $i$-th image is represented as $X_i \in \mathbb{R}^{28 \times 28}$ throughout this paper.
+	
+	\subsection{Multivariable Differentiation and Jacobian Matrices}
+	Define $f$ as following,
+	$$ f : \mathbb{R}^{m \times n} \to \mathbb{R}^{p \times q}$$
+	a differentiable function that takes in an input matrix of size $m \times n$ and outputs a matrix of size $p \times q$. For cases of vector input or output, either $n=1$ or $q=1$ respectively. For cases of scalar input or output $m,n,p,q$ are equal to $1$. 
+	
+	The derivative of $f$ at $X$ is formally a linear map
+	$$ Df(X) : \mathbb{R}^{m \times n} \to \mathbb{R}^{p \times q}$$
+	
+	In this paper, the approach to deriving the derivatives is by first computing the ordinary \textbf{\textit{Jacobian}} by first flattening the matrix inputs and outputs into vectors as follows
+	$$\mathbb{R}^{m \times n} \cong \mathbb{R}^{mn}$$
+	$$\mathbb{R}^{p \times q} \cong \mathbb{R}^{pq}$$
+	and define more explicitly as
+	$$ \hat{f} : \mathbb{R}^{mn} \to \mathbb{R}^{pq} $$
+	where the ordinary \textbf{\textit{Jacobian}}
+	$$ J_{\hat{f}}(x) \in \mathbb{R}^{pq \times mn}$$
+	where $J_{\hat{f}}$ is a matrix whose entries are partial derivatives of each of the $pq$ dependent variables \textit{w.r.t} each of the $mn$ input variables.
+	
+	Towards the end, we will reshape the \textbf{\textit{Jacobian}} to match the size of the gradient.
+	
+	\textbf{Note}: Computing Jacobians and then reshaping the resulting gradients to match the parameter dimensions is a personal choice and a method I am comfortable with.
+	
+	\subsection{Gradient-Based Optimization}
+	This subsection would be divided into 3 parts.
+	\subsubsection{Part A: The Optimization Problem}
+	Define $L$ as
+	$$ L : \mathbb{R}^{N} \to \mathbb{R}$$
+	which is a differentiable loss function. The input $\theta \in \mathbb{R}^{N}$ represents the trainable parameters of the model. The objective is to find
+	$$ \min_{\theta \in \mathbb{R}^{N}} L\begin{pmatrix} \theta \end{pmatrix}$$
+	
+	In this context, $\theta$ is the collection of the weights and biases used in the neural network to train the model. The empirical loss is defined by
+	$$ L(\theta)=\frac{1}{n}\sum_{i=1}^{n}\ell_i(\theta), $$
+	where $\ell_i$ denotes the loss for observation $i$. The specific loss used in this project is categorical cross-entropy, introduced in Section 5. The objective is generally non-convex with respect to the trainable parameters. 
+	
+	\subsubsection{Part B: Gradient Descent}
+	The iterative updates for the trainable parameters is as follows
+	$$ \theta_{t+1} = \theta_{t} - \alpha \nabla{L}\begin{pmatrix}
+		\theta_{t}
+	\end{pmatrix}$$
+	\begin{center}
+		\begin{tabular}{|c|l|}
+			\hline
+			\textbf{Symbol} & \textbf{Meaning} \\
+			\hline
+			$\theta_t$ & Parameters at iteration $t$ \\
+			\hline
+			$\alpha$ & Learning rate \\
+			\hline
+			$\nabla L(\theta_t)$ & Gradient evaluated at current parameters \\
+			\hline
+			$\theta_{t+1}$ & Updated parameters \\
+			\hline
+		\end{tabular}
+	\end{center}
+	
+	The use of negative gradient gives the direction of the steepest local descent.
+	
+	\subsubsection{Part C: Mini-Batch SGD}
+	Suppose the training dataset is denoted by
+	$$ \mathcal{D} = \{(x_i, y_i)\}_{i=1}^{n} $$
+	where $n$ is the total number of training observations, $x_i$ is the input vector and $y_i$ is the corresponding target label.
+	
+	The empirical loss function is defined as
+	$$ L(\theta) = \frac{1}{n} \sum_{i=1}^{n} \ell_{i}(\theta)$$
+	where $\ell_{i}(\theta)$ is the loss function associated with the $i$-th training observation.
+	
+	The gradient of the empirical loss function is therefore
+	$$ \nabla{L(\theta)} = \frac{1}{n} \sum_{i=1}^{n} \nabla{\ell_{i}(\theta)}$$
+	
+	In the context of the MNIST dataset, $n=50,000$. Computing the full gradient at each iteration requires computing the gradient for each of the $50,000$ observations at each iteration. Given that the input dimension $dim(x_i)=784$, this would quickly become computationally expensive.
+	
+	To reduce the computational cost, the mini-batch SGD method is employed.
+	
+	At iteration $t$, a random subset of the training dataset indices is selected
+	
+	$$ B_{t} \subseteq \{1,2, \dots,n\}$$
+	
+	The mini-batch gradient estimator is defined as
+	$$ G_{t} = \frac{1}{|B_{t}|} \sum_{i \in B_{t}} \nabla \ell_i(\theta_t)$$
+	
+	Under uniform random sampling, this is an unbiased estimate of the empirical loss function gradient. Increasing $|B_t|$ reduces its variance, although it also increases the computational cost per update.
+	
+	The trainable parameters are subsequently updated as follows
+	$$ \boxed{\theta_{t+1} = \theta_{t} - \alpha G_{t}}$$
+	where $ \alpha > 0$ is the learning rate. In this project, each mini-batch contains 200 randomly selected observations at each iteration. Sampling is performed without replacement	within each mini-batch.
+	
+	\section{Model Architecture}
+	This section addresses how the mathematical tools from \textbf{section 2} are used to construct the neural network architecture for the project.
+	
+	\subsection{Network Structure}
+	The model in the project has the following structure
+	$$ \boxed{
+		\begin{tikzpicture}[
+			baseline=(current bounding box.center),
+			every node/.style={
+				circle,
+				draw,
+				minimum size=1.2cm,
+				inner sep=2pt
+			}
+			]
+			
+			\node (input) at (0,0) {784};
+			\node (hidden1) at (2,0) {128};
+			\node (hidden2) at (4,0) {64};
+			\node (output) at (6,0) {10};
+			
+			\draw[->,thick] (input) -- (hidden1);
+			\draw[->,thick] (hidden1) -- (hidden2);
+			\draw[->,thick] (hidden2) -- (output);
+			
+		\end{tikzpicture}
+	}$$
+	$$\boxed{x_i \to h_1 \to h_2 \to \hat{y}}$$
+	
+	\begin{center}
+		\begin{tabular}{|l|c|p{7.0cm}|}
+			\hline
+			\textbf{name of layer} & \textbf{dimensions} & \textbf{function}\\
+			\hline
+			input layer & $784$ & Received normalized pixel values $x_i$\\
+			\hline
+			hidden layer 1 & $128$ & Applies an affine transformation to give $z_1$ followed by ReLU to give $h_1$\\
+			\hline
+			hidden layer 2 & $64$ & Applies another an affine transformation to give $z_2$ followed by ReLU to give $h_2$ \\
+			\hline
+			output layer & $10$ & produces class probabilities using \textbf{Softmax} to give $\hat{y}$\\
+			\hline
+		\end{tabular}
+	\end{center}
+	
+	
+	\subsection{Trainable Parameters}
+	These are the following weight matrices and bias vectors used in the neural network
+	$$\theta = (W, V, K, b, c, d)$$
+	where the weight matrices satisfy
+	$$ W \in \mathbb{R}^{784 \times 128}$$
+	$$ V \in \mathbb{R}^{128 \times 64}$$
+	$$ K \in \mathbb{R}^{64 \times 10}$$	
+	
+	and the bias vectors satisfy
+	$$ b \in \mathbb{R}^{128}$$
+	$$ c \in \mathbb{R}^{64}$$
+	$$ d \in \mathbb{R}^{10}$$
+	
+	The weights represent the trainable connections between successive layers while the biases represent the additional trainable offsets.
+	
+	As such we have
+	$$ N_{\theta} = (784)(128) + (128)(64) + (64)(10) +128 +64 +10 =109386$$
+	total number of trainable parameters in our model. 
+	
+	\subsection{Activation Function}
+	For this project, the activation function, $\sigma$, would be kept simple given the already incurred computational cost based on the number trainable parameters. Therefore we would be using the \textbf{ReLU} function which is defined as
+	$$ \sigma(t) = \max(0, t)$$
+	Therefore, for a vector $z \in \mathbb{R}^{n}$ 
+	$$ \sigma(z)= \begin{pmatrix}
+		max(0, z_1)\\
+		max(0, z_2)\\
+		\vdots\\
+		max(0, z_n)\\
+		\end{pmatrix}$$
+	
+	(\textbf{Note}: Activation functions are non-linear as linear activation function composed on a affine transformation would remain affine, which introduces no new relationships)
+	
+	For the final composition (from hidden layer 2 to output layer) we would use softmax function to generate the probabilities for each class for an input.
+	For $z_3 \in \mathbb{R}^{10}$
+	$$ Softmax(z_3)_i = \frac{e^{z_{3},i}}{\sum_{j=1}^{10} e^{z_{3},j}} = p_i$$
+	where $p_i \geq 0$ and $\sum_{j=1}^{10} {p_j}=1$
+	
+	Therefore
+	$$ \hat{y}=\operatorname{Softmax}(z_3)=\begin{pmatrix}
+		p_1\\
+		p_2\\
+		\vdots\\
+		p_{10}\\
+	\end{pmatrix}$$
+
+\section{Forward Propagation}
+
+Forward propagation refers to the process by which an input
+vector passes through the successive layers of the neural
+network to produce a prediction.
+
+For the neural network architecture introduced in Section 3,
+the input vector is given by
+
+\[
+x_i \in \mathbb{R}^{784}.
+\]
+
+The network consists of two hidden layers, each applying
+an affine transformation followed by the Rectified Linear
+Unit (ReLU) activation function. The final output layer
+applies the Softmax function to produce a probability
+distribution over the ten possible digit classes.
+
+\subsection{First Hidden Layer}
+
+The first hidden layer receives the input vector
+$x_i \in \mathbb{R}^{784}$.
+
+Let the weight matrix and bias vector be
+
+\[
+W \in \mathbb{R}^{784 \times 128},
+\qquad
+b \in \mathbb{R}^{128}.
+\]
+
+The pre-activation vector of the first hidden layer is
+computed through the affine transformation
+
+\begin{equation}
+	z_1 = W^{T}x_i+b.
+	\label{eq:first_affine}
+\end{equation}
+
+Since
+
+\[
+W^{T} \in \mathbb{R}^{128 \times 784},
+\]
+
+the resulting pre-activation vector satisfies
+
+\[
+z_1 \in \mathbb{R}^{128}.
+\]
+
+The ReLU activation function is subsequently applied
+componentwise to obtain the hidden-layer output
+
+\begin{equation}
+	h_1 = \sigma(z_1)
+	= \operatorname{ReLU}(z_1).
+	\label{eq:first_activation}
+\end{equation}
+
+Therefore,
+
+\[
+h_1 \in \mathbb{R}^{128}.
+\]
+
+\subsection{Second Hidden Layer}
+
+The second hidden layer receives the output vector
+$h_1$ from the first hidden layer.
+
+Let
+
+\[
+V \in \mathbb{R}^{128 \times 64},
+\qquad
+c \in \mathbb{R}^{64}
+\]
+
+denote the corresponding weight matrix and bias vector.
+
+The second affine transformation is given by
+
+\begin{equation}
+	z_2 = V^{T}h_1+c.
+	\label{eq:second_affine}
+\end{equation}
+
+Since
+
+\[
+V^{T} \in \mathbb{R}^{64 \times 128},
+\]
+
+we obtain
+
+\[
+z_2 \in \mathbb{R}^{64}.
+\]
+
+Applying the ReLU activation function componentwise
+gives
+
+\begin{equation}
+	h_2 = \sigma(z_2)
+	= \operatorname{ReLU}(z_2).
+	\label{eq:second_activation}
+\end{equation}
+
+Consequently,
+
+\[
+h_2 \in \mathbb{R}^{64}.
+\]
+
+The output $h_2$ serves as the input to the final
+classification layer.
+
+
+\subsection{Output Layer}
+
+The output layer maps the second hidden-layer
+activation vector to ten output values, each
+corresponding to one of the possible handwritten
+digit classes.
+
+Let
+
+\[
+K \in \mathbb{R}^{64 \times 10},
+\qquad
+d \in \mathbb{R}^{10}
+\]
+
+denote the weight matrix and bias vector of
+the output layer.
+
+The final affine transformation is
+
+\begin{equation}
+	z_3 = K^{T}h_2+d.
+	\label{eq:third_affine}
+\end{equation}
+
+Since
+
+\[
+K^{T} \in \mathbb{R}^{10 \times 64},
+\]
+
+the resulting vector satisfies
+
+\[
+z_3 \in \mathbb{R}^{10}.
+\]
+
+Unlike the two hidden layers, the output layer
+uses the Softmax activation function.
+
+The predicted output vector is
+
+\begin{equation}
+	\hat{y}
+	=
+	\operatorname{Softmax}(z_3).
+	\label{eq:softmax_output}
+\end{equation}
+
+For each component $i \in \{1,\ldots,10\}$,
+
+\[
+\hat{y}_i
+=
+\frac{\exp(z_{3,i})}
+{\displaystyle\sum_{j=1}^{10}\exp(z_{3,j})}.
+\]
+
+The Softmax function ensures that
+
+\[
+\hat{y}_i > 0
+\]
+
+and
+
+\[
+\sum_{i=1}^{10}\hat{y}_i=1.
+\]
+
+Thus, the output vector
+
+\[
+\hat{y}
+=
+\begin{pmatrix}
+	\hat{y}_1\\
+	\hat{y}_2\\
+	\vdots\\
+	\hat{y}_{10}
+\end{pmatrix}
+\in \mathbb{R}^{10}
+\]
+
+can be interpreted as a probability distribution
+over the ten possible digit classes.
+
+The predicted digit is determined by selecting
+the component with the highest predicted
+probability.
+
+Using zero-based indexing, the predicted class is
+
+\begin{equation}
+	\hat{k}
+	=
+	\underset{i\in\{0,\ldots,9\}}{\operatorname{arg\,max}}
+	\;\hat{y}_{i+1}.
+	\label{eq:predicted_class}
+\end{equation}
+
+
+\subsection{Summary of Forward Propagation}
+
+Combining the transformations introduced above,
+the complete forward propagation procedure is
+
+\begin{equation}
+	\boxed{
+		\begin{aligned}
+			z_1 &= W^{T}x_i+b,\\
+			h_1 &= \sigma(z_1),\\[4pt]
+			z_2 &= V^{T}h_1+c,\\
+			h_2 &= \sigma(z_2),\\[4pt]
+			z_3 &= K^{T}h_2+d,\\
+			\hat{y} &= \operatorname{Softmax}(z_3).
+		\end{aligned}
+	}
+	\label{eq:forward_propagation}
+\end{equation}
+
+Equivalently, the network can be expressed
+as a composition of affine transformations
+and nonlinear activation functions:
+
+\begin{equation}
+	\boxed{
+		\hat{y}
+		=
+		\operatorname{Softmax}
+		\left(
+		K^{T}
+		\sigma
+		\left(
+		V^{T}
+		\sigma(W^{T}x+b)+c
+		\right)
+		+d
+		\right).
+	}
+	\label{eq:network_composition}
+\end{equation}
+
+The resulting prediction depends on the trainable
+parameters
+
+\[
+\theta=(W,V,K,b,c,d).
+\]
+
+During training, these parameters are adjusted
+to minimize the loss function associated with
+the network predictions.
+
+The loss function and its mathematical formulation
+will be discussed in the following section.
+
+
+\section{Loss Function}
+
+The objective of training the neural network is to
+minimize the discrepancy between the predicted output
+vector $\hat{y}$ and the actual target vector $y$.
+
+As established in Section 4, the Softmax function
+produces a probability distribution over the ten
+possible digit classes.
+
+For an input observation $x_i$, let
+
+\[
+\hat{y}_i =
+\begin{pmatrix}
+	\hat{y}_{i,1}\\
+	\hat{y}_{i,2}\\
+	\vdots\\
+	\hat{y}_{i,10}
+\end{pmatrix}
+\in \mathbb{R}^{10}
+\]
+
+denote the predicted probability vector.
+
+The corresponding target vector is represented
+using one-hot encoding:
+
+\[
+y_i =
+\begin{pmatrix}
+	y_{i,1}\\
+	y_{i,2}\\
+	\vdots\\
+	y_{i,10}
+\end{pmatrix}
+\in \{0,1\}^{10},
+\]
+
+where exactly one component of $y_i$ equals 1,
+corresponding to the correct digit class,
+while the remaining components equal 0.
+
+
+\subsection{Categorical Cross-Entropy Loss}
+
+For this classification problem, the categorical
+cross-entropy loss function is employed.
+
+For a single observation $i$, the loss is
+defined as
+
+\begin{equation}
+	\boxed{
+		L_i =
+		-\sum_{k=1}^{10}
+		y_{i,k}\log(\hat{y}_{i,k})
+	}
+	\label{eq:cross_entropy}
+\end{equation}
+
+where $y_{i,k}$ denotes the target value for
+class $k$, and $\hat{y}_{i,k}$ denotes the
+corresponding predicted probability.
+
+Since the target vector is one-hot encoded,
+only the component corresponding to the correct
+class contributes to the summation.
+
+Let $r$ denote the index of the correct class.
+Then,
+
+\begin{equation}
+	L_i=-\log(\hat{y}_{i,r}).
+	\label{eq:cross_entropy_simplified}
+\end{equation}
+
+Consequently, the loss decreases as the predicted
+probability assigned to the correct class increases.
+
+Furthermore, since
+
+\[
+0<\hat{y}_{i,r}\leq 1,
+\]
+
+we have
+
+\[
+L_i\geq 0.
+\]
+
+The loss approaches zero as the predicted
+probability of the correct class approaches one.
+
+
+\subsection{Empirical Loss Function}
+
+For a training dataset containing $N$
+observations,
+
+\[
+\mathcal{D}
+=
+\{(x_i,y_i)\}_{i=1}^{N},
+\]
+
+the empirical loss is defined as the average
+cross-entropy loss over the training observations.
+
+Thus,
+
+\begin{equation}
+	\boxed{
+		L(\theta)
+		=
+		-\frac{1}{N}
+		\sum_{i=1}^{N}
+		\sum_{k=1}^{10}
+		y_{i,k}\log(\hat{y}_{i,k})
+	}
+	\label{eq:empirical_cross_entropy}
+\end{equation}
+
+where
+
+\[
+\theta=(W,V,K,b,c,d)
+\]
+
+represents the trainable parameters of the
+neural network.
+
+The predicted probabilities depend on the
+parameters through the forward propagation
+procedure established in Section 4.
+
+Therefore, the empirical loss can be regarded
+as a scalar-valued function of the trainable
+parameters:
+
+\[
+L:\mathbb{R}^{N_\theta}
+\longrightarrow
+\mathbb{R},
+\]
+
+where $N_\theta=109386$ is the total number
+of trainable parameters after vectorization.
+
+The optimization objective is
+
+\begin{equation}
+	\boxed{
+		\min_{\theta\in\mathbb{R}^{N_\theta}}
+		L(\theta).
+	}
+	\label{eq:loss_optimization}
+\end{equation}
+
+Although the cross-entropy loss is convex
+with respect to the predicted probability
+vector, its composition with the nonlinear
+neural network is generally non-convex
+with respect to the trainable parameters.
+
+
+\subsection{Mini-Batch Loss}
+
+As discussed in Section 2.3, computing the
+gradient of the empirical loss over the entire
+training dataset at every iteration can be
+computationally expensive.
+
+Therefore, mini-batch stochastic gradient
+descent is employed.
+
+At iteration $t$, let
+
+\[
+B_t\subseteq\{1,\ldots,N\}
+\]
+
+denote the randomly selected mini-batch.
+
+The corresponding mini-batch loss is
+
+\begin{equation}
+	L_{B_t}(\theta_t)
+	=
+	-\frac{1}{|B_t|}
+	\sum_{i\in B_t}
+	\sum_{k=1}^{10}
+	y_{i,k}
+	\log(\hat{y}_{i,k}(\theta_t)).
+	\label{eq:minibatch_loss}
+\end{equation}
+
+The gradient of this mini-batch loss provides
+an unbiased estimate of the gradient of the full
+empirical loss function.
+
+The parameters are subsequently updated
+according to
+
+\begin{equation}
+	\theta_{t+1}
+	=
+	\theta_t
+	-
+	\alpha\nabla L_{B_t}(\theta_t),
+	\label{eq:minibatch_parameter_update}
+\end{equation}
+
+where $\alpha>0$ denotes the learning rate.
+
+For this project, the mini-batch size and learning rate are
+fixed at
+
+\[
+|B_t|=200.
+\]
+
+$$ \alpha = 0.1$$
+
+The computation of the gradients of the
+cross-entropy loss with respect to the
+weight matrices and bias vectors will
+be derived in the following section
+using the Jacobian-based differentiation
+approach established in \textbf{Section 2.2}.
+
+\section{Backpropagation Using Jacobian Matrices}
+
+Backpropagation~\cite{rumelhart1986} is the process of computing the gradients
+of the loss function with respect to the trainable
+parameters of the neural network.
+
+In this project, the gradients are derived using ordinary
+Jacobian matrices and the multivariable chain rule,
+following the vectorization-based approach established
+in Section 2.2.
+
+The resulting gradients are subsequently arranged into
+the dimensions of their corresponding weight matrices
+and bias vectors.
+
+
+\subsection{Mathematical Framework}
+
+Recall from Section 4 that forward propagation is
+defined by
+
+\begin{equation}
+	\begin{aligned}
+		z_1 &= W^T x+b,\\
+		h_1 &= \sigma(z_1),\\
+		z_2 &= V^T h_1+c,\\
+		h_2 &= \sigma(z_2),\\
+		z_3 &= K^T h_2+d,\\
+		\hat{y} &= \operatorname{Softmax}(z_3).
+	\end{aligned}
+\end{equation}
+
+For simplicity, the following derivations consider
+the loss associated with a single training observation.
+
+Let
+
+\[
+L=-\sum_{i=1}^{10}y_i\log(\hat{y}_i)
+\]
+
+denote the categorical cross-entropy loss.
+
+The objective is to compute
+
+\[
+\nabla_W L,\quad
+\nabla_V L,\quad
+\nabla_K L,
+\]
+
+and
+
+\[
+\nabla_b L,\quad
+\nabla_c L,\quad
+\nabla_d L.
+\]
+
+Since the loss is scalar-valued, the multivariable
+chain rule can be expressed as
+
+\begin{equation}
+	\nabla_x(L\circ f)(x)
+	=
+	J_f(x)^T\nabla L(f(x)).
+	\label{eq:backprop_chain_rule}
+\end{equation}
+
+Here, $J_f$ denotes the Jacobian matrix of the
+corresponding vector-valued function.
+
+For matrix-valued parameters, the matrices are
+first vectorized using row-major ordering.
+The resulting gradients are reshaped into their
+original matrix dimensions.
+
+
+\subsection{Output Layer Gradients}
+
+We begin with the final output layer, where
+
+\[
+z_3=K^T h_2+d
+\]
+
+and
+
+\[
+\hat{y}=\operatorname{Softmax}(z_3).
+\]
+
+The loss function is
+
+\[
+L=-\sum_{i=1}^{10}y_i\log(\hat{y}_i).
+\]
+
+\subsubsection{Gradient with Respect to the Output Vector}
+
+For each component $i$,
+
+\begin{equation}
+	\frac{\partial L}{\partial\hat{y}_i}
+	=
+	-\frac{y_i}{\hat{y}_i}.
+\end{equation}
+
+Therefore,
+
+\begin{equation}
+	\nabla_{\hat{y}}L
+	=
+	-\begin{pmatrix}
+		y_1/\hat{y}_1\\
+		y_2/\hat{y}_2\\
+		\vdots\\
+		y_{10}/\hat{y}_{10}
+	\end{pmatrix}.
+\end{equation}
+
+
+\subsubsection{Jacobian of the Softmax Function}
+
+Recall that
+
+\[
+\hat{y}_i
+=
+\frac{e^{z_{3,i}}}
+{\displaystyle\sum_{k=1}^{10}e^{z_{3,k}}}.
+\]
+
+Differentiating with respect to $z_{3,j}$ gives
+
+\begin{equation}
+	\frac{\partial\hat{y}_i}{\partial z_{3,j}}
+	=
+	\begin{cases}
+		\hat{y}_i(1-\hat{y}_i), & i=j,\\
+		-\hat{y}_i\hat{y}_j, & i\neq j.
+	\end{cases}
+\end{equation}
+
+Equivalently,
+
+\begin{equation}
+	\frac{\partial\hat{y}_i}{\partial z_{3,j}}
+	=
+	\hat{y}_i(\delta_{ij}-\hat{y}_j),
+\end{equation}
+
+where $\delta_{ij}$ is the Kronecker delta.
+
+Thus, the Jacobian of Softmax is
+
+\begin{equation}
+	J_{\operatorname{Softmax}}(z_3)
+	=
+	\operatorname{diag}(\hat{y})
+	-
+	\hat{y}\hat{y}^T.
+	\label{eq:softmax_jacobian}
+\end{equation}
+
+Applying the multivariable chain rule,
+
+\[
+\nabla_{z_3}L
+=
+J_{\operatorname{Softmax}}(z_3)^T
+\nabla_{\hat{y}}L.
+\]
+
+For the $j$-th component,
+
+\[
+\frac{\partial L}{\partial z_{3,j}}
+=
+-\sum_{i=1}^{10}
+y_i(\delta_{ij}-\hat{y}_j).
+\]
+
+Since the target vector is one-hot encoded,
+
+\[
+\sum_{i=1}^{10}y_i=1.
+\]
+
+Consequently,
+
+\[
+\frac{\partial L}{\partial z_{3,j}}
+=
+\hat{y}_j-y_j.
+\]
+
+Therefore,
+
+\begin{equation}
+	\boxed{
+		\nabla_{z_3}L=\hat{y}-y.
+	}
+	\label{eq:output_error}
+\end{equation}
+
+For convenience, define
+
+\begin{equation}
+	\delta_3=\nabla_{z_3}L.
+\end{equation}
+
+Hence,
+
+\[
+\boxed{\delta_3=\hat{y}-y.}
+\]
+
+
+\subsubsection{Gradient with Respect to the Output Weights}
+
+Recall that
+
+\[
+z_3=K^T h_2+d,
+\]
+
+where
+
+\[
+K\in\mathbb{R}^{64\times10}.
+\]
+
+Let $K_{ij}$ denote the entry in row $i$
+and column $j$.
+
+The $j$-th component of $z_3$ is
+
+\[
+z_{3,j}
+=
+\sum_{i=1}^{64}K_{ij}h_{2,i}+d_j.
+\]
+
+Differentiating with respect to $K_{ij}$,
+
+\[
+\frac{\partial z_{3,k}}{\partial K_{ij}}
+=
+\begin{cases}
+	h_{2,i}, & k=j,\\
+	0, & k\neq j.
+\end{cases}
+\]
+
+By the chain rule,
+
+\[
+\frac{\partial L}{\partial K_{ij}}
+=
+\sum_{k=1}^{10}
+\frac{\partial L}{\partial z_{3,k}}
+\frac{\partial z_{3,k}}{\partial K_{ij}}.
+\]
+
+Therefore,
+
+\[
+\frac{\partial L}{\partial K_{ij}}
+=
+h_{2,i}\delta_{3,j}.
+\]
+
+Arranging these partial derivatives into a matrix
+of the same dimensions as $K$ gives
+
+\begin{equation}
+	\boxed{
+		\nabla_K L=h_2\delta_3^T.
+	}
+	\label{eq:gradient_K}
+\end{equation}
+
+The dimensions are
+
+\[
+(64\times1)(1\times10)
+=
+64\times10.
+\]
+
+Thus,
+
+\[
+\nabla_K L\in\mathbb{R}^{64\times10}.
+\]
+
+
+\subsubsection{Gradient with Respect to the Output Bias}
+
+Since
+
+\[
+z_{3,j}
+=
+\sum_{i=1}^{64}K_{ij}h_{2,i}+d_j,
+\]
+
+we have
+
+\[
+\frac{\partial z_{3,k}}{\partial d_j}
+=
+\delta_{kj}.
+\]
+
+Applying the chain rule gives
+
+\begin{equation}
+	\boxed{
+		\nabla_d L=\delta_3.
+	}
+	\label{eq:gradient_d}
+\end{equation}
+
+
+\subsection{Second Hidden Layer Gradients}
+
+We now propagate the gradient backward to the
+second hidden layer.
+
+Recall that
+
+\[
+z_2=V^T h_1+c,
+\qquad
+h_2=\sigma(z_2).
+\]
+
+The gradient of the loss with respect to $h_2$
+is obtained from the affine transformation
+
+\[
+z_3=K^T h_2+d.
+\]
+
+The corresponding Jacobian is
+
+\[
+J_{z_3}(h_2)=K^T.
+\]
+
+Therefore,
+
+\begin{equation}
+	\nabla_{h_2}L
+	=
+	K\delta_3.
+\end{equation}
+
+Since ReLU is applied componentwise, its Jacobian
+at points where all components are differentiable is
+
+\[
+J_{\sigma}(z_2)
+=
+\operatorname{diag}(\sigma'(z_2)).
+\]
+
+Here,
+
+\[
+\sigma'(t)
+=
+\begin{cases}
+	1, & t>0,\\
+	0, & t<0.
+\end{cases}
+\]
+
+At $t=0$, ReLU is not differentiable.
+For implementation purposes, the derivative
+is assigned the value zero at this point.
+
+Applying the chain rule,
+
+\[
+\nabla_{z_2}L
+=
+J_{\sigma}(z_2)^T\nabla_{h_2}L.
+\]
+
+Define
+
+\[
+\delta_2=\nabla_{z_2}L.
+\]
+
+Thus,
+
+\begin{equation}
+	\boxed{
+		\delta_2
+		=
+		(K\delta_3)\odot\sigma'(z_2),
+	}
+	\label{eq:second_error}
+\end{equation}
+
+where $\odot$ denotes componentwise multiplication.
+
+
+\subsubsection{Gradient with Respect to the Second Weight Matrix}
+
+Recall that
+
+\[
+z_2=V^T h_1+c,
+\]
+
+where
+
+\[
+V\in\mathbb{R}^{128\times64}.
+\]
+
+The $j$-th component of $z_2$ is
+
+\[
+z_{2,j}
+=
+\sum_{i=1}^{128}V_{ij}h_{1,i}+c_j.
+\]
+
+Using the same Jacobian-based argument as
+for the output weight matrix,
+
+\[
+\frac{\partial L}{\partial V_{ij}}
+=
+h_{1,i}\delta_{2,j}.
+\]
+
+Arranging the partial derivatives into the
+original matrix dimensions gives
+
+\begin{equation}
+	\boxed{
+		\nabla_V L=h_1\delta_2^T.
+	}
+	\label{eq:gradient_V}
+\end{equation}
+
+Similarly, the gradient with respect to
+the bias vector is
+
+\begin{equation}
+	\boxed{
+		\nabla_c L=\delta_2.
+	}
+	\label{eq:gradient_c}
+\end{equation}
+
+
+\subsection{First Hidden Layer Gradients}
+
+Finally, we propagate the gradient backward
+to the first hidden layer.
+
+Recall that
+
+\[
+z_1=W^T x+b,
+\qquad
+h_1=\sigma(z_1).
+\]
+
+From the second affine transformation,
+
+\[
+z_2=V^T h_1+c,
+\]
+
+the Jacobian with respect to $h_1$ is
+
+\[
+J_{z_2}(h_1)=V^T.
+\]
+
+Therefore,
+
+\[
+\nabla_{h_1}L=V\delta_2.
+\]
+
+Applying the Jacobian of ReLU,
+
+\[
+\nabla_{z_1}L
+=
+J_{\sigma}(z_1)^T\nabla_{h_1}L.
+\]
+
+Define
+
+\[
+\delta_1=\nabla_{z_1}L.
+\]
+
+Consequently,
+
+\begin{equation}
+	\boxed{
+		\delta_1
+		=
+		(V\delta_2)\odot\sigma'(z_1).
+	}
+	\label{eq:first_error}
+\end{equation}
+
+Since
+
+\[
+z_1=W^T x+b,
+\]
+
+we obtain
+
+\[
+\frac{\partial L}{\partial W_{ij}}
+=
+x_i\delta_{1,j}.
+\]
+
+Arranging these derivatives into the dimensions
+of the first weight matrix gives
+
+\begin{equation}
+	\boxed{
+		\nabla_W L=x\delta_1^T.
+	}
+	\label{eq:gradient_W}
+\end{equation}
+
+To connect this result to the explicit Jacobian implementation, let
+$A=W^T\in\mathbb{R}^{128\times784}$ and flatten $A$ in row-major order.
+The $r$-th pre-activation component is
+\[
+z_{1,r}=\sum_{j=1}^{784}A_{rj}x_j+b_r.
+\]
+The ordinary Jacobian with respect to the vectorized matrix is
+\[
+J_{z_1}(\operatorname{vec}(A))
+=I_{128}\otimes x^T
+\in\mathbb{R}^{128\times100352},
+\]
+where $\otimes$ denotes the Kronecker product. Applying the chain rule gives
+\[
+\nabla_{\operatorname{vec}(A)}L
+=J_{z_1}(\operatorname{vec}(A))^T\delta_1.
+\]
+Reshaping this vector in the same row-major order yields
+\[
+\nabla_A L=\delta_1x^T\in\mathbb{R}^{128\times784}.
+\]
+Finally, transposing gives $\nabla_W L=x\delta_1^T$, as derived above.
+This is the explicit Jacobian-and-reshape procedure used in the implementation.
+
+
+Similarly,
+
+\begin{equation}
+	\boxed{
+		\nabla_b L=\delta_1.
+	}
+	\label{eq:gradient_b}
+\end{equation}
+
+
+\subsection{Summary of Backpropagation}
+
+The backpropagation procedure begins by computing
+the output-layer error
+
+\[
+\boxed{
+	\delta_3=\hat{y}-y.
+}
+\]
+
+The errors are then propagated backward through
+the hidden layers:
+
+\begin{equation}
+	\boxed{
+		\begin{aligned}
+			\delta_2
+			&=(K\delta_3)\odot\sigma'(z_2),\\[4pt]
+			\delta_1
+			&=(V\delta_2)\odot\sigma'(z_1).
+		\end{aligned}
+	}
+\end{equation}
+
+The resulting gradients with respect to the
+weight matrices are
+
+\begin{equation}
+	\boxed{
+		\begin{aligned}
+			\nabla_W L &= x\delta_1^T,\\
+			\nabla_V L &= h_1\delta_2^T,\\
+			\nabla_K L &= h_2\delta_3^T.
+		\end{aligned}
+	}
+	\label{eq:weight_gradients}
+\end{equation}
+
+The gradients with respect to the bias vectors are
+
+\begin{equation}
+	\boxed{
+		\begin{aligned}
+			\nabla_b L &= \delta_1,\\
+			\nabla_c L &= \delta_2,\\
+			\nabla_d L &= \delta_3.
+		\end{aligned}
+	}
+	\label{eq:bias_gradients}
+\end{equation}
+
+These expressions provide the gradients required
+for updating the trainable parameters.
+
+For a mini-batch $B_t$, the corresponding
+parameter gradients are obtained by averaging
+the individual observation gradients:
+
+\begin{equation}
+	\nabla_{\theta}L_{B_t}
+	=
+	\frac{1}{|B_t|}
+	\sum_{i\in B_t}
+	\nabla_{\theta}L_i.
+\end{equation}
+
+The parameters are subsequently updated using
+mini-batch stochastic gradient descent.
+
+The implementation of these mathematical
+operations in Python and NumPy is discussed
+in the following section.
+
+
+\section{Implementation and Training}
+
+This section describes the computational implementation
+of the mathematical framework developed in the preceding
+sections.
+
+The neural network was implemented primarily using
+Python and NumPy, without relying on automatic
+differentiation frameworks or pre-built neural
+network training algorithms.
+
+In particular, the forward propagation, Jacobian
+construction, gradient computation, and parameter
+updates were implemented explicitly.
+
+
+\subsection{Programming Environment and Libraries}
+
+The implementation was developed using Python,
+with NumPy serving as the primary numerical
+computing library.
+
+NumPy was used to perform matrix multiplication,
+vector operations, numerical differentiation
+expressions, and parameter updates.
+
+The MNIST dataset was obtained using the
+\texttt{torchvision.datasets} module.
+However, PyTorch's automatic differentiation
+and neural network optimization frameworks
+were not used during model training.
+
+Matplotlib was used for visualization
+and inspection of the handwritten digit images.
+
+The implementation was developed and executed
+in a Jupyter Notebook environment.
+
+
+\subsection{Dataset Preparation and Preprocessing}
+
+The MNIST dataset consists of grayscale images
+of handwritten digits, with each image having
+dimensions $28\times28$.
+
+The original dataset contains 60,000 training
+observations and 10,000 test observations.
+
+For each image $X_i$, the pixel intensities
+are represented by integers in the interval
+
+\[
+X_{i,jk}\in\{0,1,\ldots,255\}.
+\]
+
+The pixel intensities are normalized by
+dividing each entry by 255.
+
+Thus,
+
+\begin{equation}
+	\widetilde{X}_i
+	=
+	\frac{X_i}{255}.
+	\label{eq:normalization}
+\end{equation}
+
+Consequently,
+
+\[
+\widetilde{X}_{i,jk}\in[0,1].
+\]
+
+Each normalized image is subsequently flattened
+into a column vector
+
+\[
+x_i\in\mathbb{R}^{784}.
+\]
+
+In the Python implementation, this transformation
+was performed using NumPy's \texttt{reshape}
+operation.
+
+\begin{verbatim}
+	x = np.asarray(image)
+	x_normalized = x / 255
+	x_normalized_v = x_normalized.reshape(784, 1)
+\end{verbatim}
+
+The original 60,000 training observations
+were randomly shuffled using a fixed random
+seed of 42.
+
+The shuffled dataset was divided into
+
+\[
+N_{\text{train}}=50000
+\]
+
+training observations and
+
+\[
+N_{\text{validation}}=10000
+\]
+
+validation observations.
+
+The original 10,000 MNIST test observations
+were retained as a separate test dataset.
+
+The validation dataset was used to evaluate
+the model's performance on observations
+not included in the parameter updates.
+
+
+\subsection{Parameter Initialization}
+
+The trainable parameters consist of three
+weight matrices and three bias vectors:
+
+\[
+\theta=(W,V,K,b,c,d).
+\]
+
+The weight matrices have dimensions
+
+\[
+\begin{aligned}
+	W&\in\mathbb{R}^{784\times128},\\
+	V&\in\mathbb{R}^{128\times64},\\
+	K&\in\mathbb{R}^{64\times10}.
+\end{aligned}
+\]
+
+The bias vectors have dimensions
+
+\[
+\begin{aligned}
+	b&\in\mathbb{R}^{128},\\
+	c&\in\mathbb{R}^{64},\\
+	d&\in\mathbb{R}^{10}.
+\end{aligned}
+\]
+
+The weights were initialized using random
+samples from normal distributions with
+zero mean.
+
+The standard deviations were selected
+using He-style initialization~\cite{he2015}, based on
+the number of input features entering
+each layer.
+
+More precisely,
+
+\begin{equation}
+	\begin{aligned}
+		W_{ij}
+		&\sim\mathcal{N}
+		\left(0,\frac{2}{784}\right),\\
+		V_{ij}
+		&\sim\mathcal{N}
+		\left(0,\frac{2}{128}\right),\\
+		K_{ij}
+		&\sim\mathcal{N}
+		\left(0,\frac{2}{64}\right).
+	\end{aligned}
+	\label{eq:weight_initialization}
+\end{equation}
+
+Here, the second argument of
+$\mathcal{N}(\mu,\sigma^2)$ denotes
+the variance.
+
+The bias vectors were initialized
+as zero vectors:
+
+\begin{equation}
+	b=0,\qquad c=0,\qquad d=0.
+\end{equation}
+
+A fixed random seed of 42 was used
+for reproducibility of the initialization.
+
+
+\subsection{Forward Propagation and Gradient Computation}
+
+Forward propagation was implemented using
+the matrix operations established in Section 4.
+
+For an input vector $x$, the network computes
+
+\begin{equation}
+	\begin{aligned}
+		z_1 &= W^T x+b,\\
+		h_1 &= \operatorname{ReLU}(z_1),\\
+		z_2 &= V^T h_1+c,\\
+		h_2 &= \operatorname{ReLU}(z_2),\\
+		z_3 &= K^T h_2+d,\\
+		\hat{y} &= \operatorname{Softmax}(z_3).
+	\end{aligned}
+\end{equation}
+
+The Softmax function was implemented using
+a numerically stabilized expression:
+
+\begin{equation}
+	\operatorname{Softmax}(z)_i
+	=
+	\frac{\exp(z_i-\max_j z_j)}
+	{\displaystyle\sum_k
+		\exp(z_k-\max_j z_j)}.
+	\label{eq:stable_softmax}
+\end{equation}
+
+Subtracting the maximum component before
+exponentiation reduces the risk of numerical
+overflow while preserving the resulting
+probabilities.
+
+The loss for each observation was computed
+using categorical cross-entropy:
+
+\begin{equation}
+	L_i
+	=
+	-\sum_{k=1}^{10}
+	y_{i,k}\log(\hat{y}_{i,k}).
+\end{equation}
+
+The gradients were computed using the
+Jacobian-based backpropagation procedure
+described in Section 6.
+
+Rather than relying on automatic
+differentiation, the implementation
+explicitly constructs Jacobian matrices
+for the intermediate transformations.
+
+For example, the Jacobian of the first
+pre-activation vector with respect to
+the vectorized transposed weight matrix
+has dimensions
+
+\[
+J_{z_1}(W^T)
+\in
+\mathbb{R}^{128\times100352}.
+\]
+
+Similarly, the corresponding Jacobians
+for the second hidden layer and output
+layer have dimensions
+
+\[
+J_{z_2}(V^T)
+\in
+\mathbb{R}^{64\times8192}
+\]
+
+and
+
+\[
+J_{z_3}(K^T)
+\in
+\mathbb{R}^{10\times640}.
+\]
+
+These Jacobians were constructed
+using NumPy arrays and populated
+according to the corresponding
+partial derivatives.
+
+The multivariable chain rule was then
+implemented through successive matrix
+multiplications.
+
+The resulting gradients with respect
+to the vectorized transposed weight
+matrices were reshaped into their
+original matrix dimensions.
+
+For example,
+
+\[
+\nabla_{\operatorname{vec}(W^T)}L
+\in\mathbb{R}^{100352}
+\]
+
+was reshaped into
+
+\[
+\nabla_{W^T}L
+\in\mathbb{R}^{128\times784}.
+\]
+
+The same procedure was applied to
+the remaining weight matrices.
+
+The bias gradients were obtained
+using the corresponding identity
+Jacobians.
+
+
+\subsection{Mini-Batch Training Procedure}
+
+The model was trained using mini-batch
+Stochastic Gradient Descent (SGD)~\cite{bottou2010}.
+
+At each iteration, a mini-batch
+containing 200 observations was
+randomly selected from the
+training dataset.
+
+The sampling was performed without
+replacement within each mini-batch.
+
+For each observation in the mini-batch,
+the implementation performed the
+following operations:
+
+\begin{enumerate}
+	\item Construct the one-hot encoded
+	target vector.
+	
+	\item Perform forward propagation
+	to obtain the predicted probabilities.
+	
+	\item Compute the categorical
+	cross-entropy loss.
+	
+	\item Construct the required
+	Jacobian matrices.
+	
+	\item Apply the multivariable
+	chain rule to obtain the gradients
+	of the trainable parameters.
+\end{enumerate}
+
+The individual losses and gradients
+were subsequently averaged over
+the mini-batch.
+
+For a mini-batch $B_t$, the average
+loss is
+
+\begin{equation}
+	L_{B_t}(\theta_t)
+	=
+	\frac{1}{|B_t|}
+	\sum_{i\in B_t}
+	L_i(\theta_t).
+\end{equation}
+
+Similarly, the average gradient is
+
+\begin{equation}
+	G_t
+	=
+	\frac{1}{|B_t|}
+	\sum_{i\in B_t}
+	\nabla_\theta L_i(\theta_t).
+\end{equation}
+
+The trainable parameters were then
+updated using
+
+\begin{equation}
+	\theta_{t+1}
+	=
+	\theta_t-\alpha G_t.
+\end{equation}
+
+The learning rate was fixed at
+
+\[
+\alpha=0.1.
+\]
+
+The training loop was configured to
+perform 100 parameter updates per
+execution.
+
+A new random mini-batch was selected
+after each parameter update.
+
+The gradients with respect to
+$W^T$, $V^T$, and $K^T$ were used
+to update the corresponding transposed
+weight matrices.
+
+The updated matrices were then
+transposed back into the stored
+orientations of $W$, $V$, and $K$.
+
+This ensured consistency between
+the Jacobian calculations and the
+forward propagation implementation.
+
+
+\subsection{Model Evaluation and Parameter Storage}
+
+The model's classification accuracy
+was evaluated using the predicted
+digit labels.
+
+For an observation $x_i$, the
+predicted digit was obtained by
+selecting the index corresponding
+to the maximum Softmax probability.
+
+The classification accuracy was
+computed as
+
+\begin{equation}
+	\operatorname{Accuracy}
+	=
+	\frac{\text{Number of correct predictions}}
+	{\text{Total number of observations}}.
+	\label{eq:classification_accuracy}
+\end{equation}
+
+Accuracy was evaluated separately
+on the training, validation, and
+test datasets.
+
+The trained parameters were saved
+using NumPy's \texttt{savez}
+function.
+
+The resulting \texttt{.npz} file
+stores the six trainable parameter
+arrays:
+
+\[
+W,\quad V,\quad K,\quad b,\quad c,\quad d.
+\]
+
+The stored parameters can subsequently
+be loaded without repeating the
+training procedure.
+
+This allows the trained neural network
+to perform forward propagation
+on new handwritten digit images.
+
+The saved model was subsequently
+integrated into a Streamlit
+application, providing a graphical
+interface through which users can
+upload handwritten digit images
+and obtain predictions.
+
+The source code and application are publicly available
+through the following links:
+\begin{itemize}
+	\item \textbf{GitHub Repository:}
+	\href{https://github.com/RedBOyC/Handwritten-Digit-Recognition-AI}
+	{Handwritten Digit Recognition AI Repository}
+	
+	\item \textbf{Deployed Application:}
+	\href{https://zets-handwriting-ai.streamlit.app/}
+	{Streamlit Web Application}
+\end{itemize}
+
+The experimental performance of
+the trained model is discussed
+in the following section.
+
+
+\section{Experimental Results}
+
+This section presents the experimental results obtained
+from training and evaluating the feedforward neural network
+on the MNIST handwritten digit dataset.
+
+The primary objective of this experiment was to evaluate
+whether the neural network, implemented using explicit
+Jacobian-based backpropagation and mini-batch SGD,
+could successfully learn to classify handwritten digits.
+
+
+\subsection{Experimental Configuration}
+
+The neural network was trained using the architecture
+described in Section 3:
+
+\[
+784 \longrightarrow 128 \longrightarrow 64
+\longrightarrow 10.
+\]
+
+The dataset was divided into 50,000 training observations,
+10,000 validation observations, and 10,000 test
+observations.
+
+The training procedure employed mini-batch Stochastic
+Gradient Descent with a fixed learning rate of
+
+\[
+\alpha=0.1
+\]
+
+and mini-batch size
+
+\[
+|B_t|=200.
+\]
+
+The experimental configuration is summarized
+in Table~\ref{tab:experimental_configuration}.
+
+\begin{table}[htbp]
+	\centering
+	\begin{tabular}{|l|c|}
+		\hline
+		\textbf{Parameter} & \textbf{Value} \\
+		\hline
+		Input neurons & 784 \\
+		\hline
+		First hidden layer & 128 \\
+		\hline
+		Second hidden layer & 64 \\
+		\hline
+		Output neurons & 10 \\
+		\hline
+		Total trainable parameters & 109386 \\
+		\hline
+		Learning rate & 0.1 \\
+		\hline
+		Mini-batch size & 200 \\
+		\hline
+		Training observations & 50000 \\
+		\hline
+		Validation observations & 10000 \\
+		\hline
+		Test observations & 10000 \\
+		\hline
+	\end{tabular}
+	
+	\caption{Experimental configuration of the neural network.}
+	\label{tab:experimental_configuration}
+\end{table}
+
+
+\subsection{Training and Model Selection}
+
+The training procedure was implemented using
+the Jupyter Notebook described in Section 7.
+
+The training cell was configured to perform
+100 parameter updates per execution.
+
+To obtain the final model, the training cell
+was executed twice consecutively, with the
+parameters obtained from the first execution
+retained for the second execution.
+
+Thus, the two executions performed a total
+of 200 parameter updates, without reinitializing
+the trainable parameters between executions.
+
+At each iteration, a randomly selected mini-batch
+of 200 training observations was used to compute
+the average gradient.
+
+The gradients were subsequently used to update
+the weight matrices and bias vectors through
+mini-batch SGD.
+
+Following the training procedure, the resulting
+parameters were evaluated on the MNIST test dataset.
+
+The parameter configuration achieving approximately
+91.9\% test accuracy was saved for subsequent use.
+
+The trained parameters were stored using
+NumPy's \texttt{savez} function, allowing the
+network to be loaded without repeating the
+training procedure.
+
+
+\subsection{Classification Performance}
+
+The performance of the trained model was evaluated
+using classification accuracy.
+
+For a dataset containing $N$ observations,
+the accuracy is defined as
+
+\begin{equation}
+	\operatorname{Accuracy}
+	=
+	\frac{1}{N}
+	\sum_{i=1}^{N}
+	\mathbb{I}(\hat{k}_i=k_i),
+	\label{eq:experimental_accuracy}
+\end{equation}
+
+where $\hat{k}_i$ denotes the predicted digit,
+$k_i$ denotes the actual digit, and
+$\mathbb{I}$ is the indicator function.
+
+The trained network achieved approximately
+
+\begin{equation}
+	\boxed{
+		\operatorname{Test\ Accuracy}\approx91.9\%.
+	}
+	\label{eq:final_test_accuracy}
+\end{equation}
+
+This corresponds to approximately 9,190 correctly
+classified observations out of the 10,000
+MNIST test observations.
+
+The result demonstrates that the neural network
+was able to learn a mapping from normalized
+handwritten digit images to their corresponding
+digit classes using the implemented
+Jacobian-based backpropagation procedure.
+
+However, classification accuracy alone does
+not provide a complete description of model
+performance, particularly for handwritten
+digits that differ substantially from the
+training distribution.
+
+
+\subsection{Deployment and Practical Testing}
+
+Following training, the saved parameter arrays
+were integrated into a Streamlit web application.
+
+The application allows users to upload an image
+containing a handwritten digit.
+
+The uploaded image is preprocessed and passed
+through the trained neural network using the
+forward propagation procedure described in
+Section 4.
+
+The application subsequently displays the
+predicted digit and its corresponding
+Softmax probability.
+
+This deployment demonstrates that the trained
+parameters can be reused independently of
+the original training notebook.
+
+The deployed application also allows the
+network to be tested on handwritten digits
+outside the original MNIST test dataset.
+
+However, the reported test accuracy of
+approximately 91.9\% applies specifically
+to the MNIST test dataset and should not
+be interpreted as the expected accuracy
+for arbitrary uploaded images.
+
+The complete implementation is available
+through the project's
+\href{https://github.com/RedBOyC/Handwritten-Digit-Recognition-AI}
+{GitHub repository}.
+
+The deployed application can be accessed
+through the
+\href{https://zets-handwriting-ai.streamlit.app/}
+{Streamlit web application}.
+
+The limitations of the implementation,
+including computational efficiency and
+generalization to images outside the MNIST
+distribution, are discussed in Section 9.
+
+
+\section{Discussion and Limitations}
+
+The experimental results presented in Section 8
+demonstrate that a feedforward neural network trained
+using explicitly constructed Jacobian matrices and
+mini-batch SGD can achieve approximately 91.9\%
+classification accuracy on the MNIST test dataset.
+
+However, several limitations arise from the
+characteristics of the training dataset, the
+optimization procedure, and the computational
+implementation.
+
+This section discusses these limitations and
+possible directions for improvement.
+
+
+\subsection{Generalization to Non-Standard Handwriting}
+
+The MNIST dataset consists primarily of grayscale
+images containing light-coloured handwritten digits
+against dark backgrounds.
+
+Consequently, the neural network is trained to
+recognize handwritten digits under these
+particular image characteristics.
+
+When presented with images that differ substantially
+from the training distribution, the classification
+performance may deteriorate.
+
+One observation made during practical testing
+involved a handwritten digit 7 containing an
+additional horizontal stroke through its middle.
+
+The model incorrectly classified this digit as 5.
+
+This observation suggests that the model may
+have difficulty recognizing certain non-standard
+handwriting styles.
+
+However, a single misclassification does not
+establish that such handwriting styles are
+absent from the training dataset.
+
+Furthermore, the preprocessing procedure may
+also contribute to classification errors.
+
+In particular, uploaded images are resized
+directly to dimensions $28\times28$.
+
+For images containing large amounts of background
+or digits positioned away from the centre,
+this operation may distort or reduce the
+relative size of the handwritten digit.
+
+Therefore, the observed misclassification
+may result from handwriting variation,
+image preprocessing, or a combination
+of both factors.
+
+Possible improvements include additional
+data augmentation, digit-centering procedures,
+and training on a wider variety of
+handwriting styles.
+
+
+\subsection{Variance in Mini-Batch Gradient Estimation}
+
+The neural network was trained using mini-batch
+Stochastic Gradient Descent with a fixed
+mini-batch size of
+
+\[
+B=200.
+\]
+
+As established in Section 2.3, the mini-batch
+gradient estimator is
+
+\begin{equation}
+	G_t=
+	\frac{1}{B}
+	\sum_{i\in B_t}
+	\nabla\ell_i(\theta_t).
+\end{equation}
+
+Although this approach reduces the computational
+cost per parameter update compared with
+full-batch gradient descent, the resulting
+gradient is generally not identical to
+the full empirical gradient.
+
+Under uniform random sampling,
+
+\begin{equation}
+	\mathbb{E}[G_t\mid\theta_t]
+	=
+	\nabla L(\theta_t).
+\end{equation}
+
+Thus, the mini-batch gradient is an
+unbiased estimator of the full empirical
+gradient.
+
+Nevertheless, the estimator possesses
+nonzero variance whenever the individual
+observation gradients differ.
+
+For uniform sampling without replacement,
+the covariance of the mini-batch gradient
+estimator is
+
+\begin{equation}
+	\operatorname{Cov}(G_t\mid\theta_t)
+	=
+	\frac{1}{B}
+	\left(1-\frac{B}{N}\right)S_t,
+	\label{eq:minibatch_variance}
+\end{equation}
+
+where $N$ denotes the number of training
+observations and $S_t$ is the sample
+covariance matrix of the individual
+observation gradients.
+
+Increasing the mini-batch size generally
+reduces the variance of the gradient
+estimator.
+
+However, larger mini-batches also require
+evaluating more training observations
+per parameter update.
+
+Therefore, the choice of mini-batch size
+introduces a trade-off between
+computational cost and gradient-estimation
+variance.
+
+In this project, a fixed mini-batch size
+of 200 was used.
+
+A systematic investigation of different
+mini-batch sizes was not conducted.
+Consequently, the selected batch size
+cannot be claimed to be optimal.
+
+
+\subsection{Computational Efficiency of Explicit Jacobians}
+
+A major computational limitation of the
+implementation arises from the explicit
+construction of Jacobian matrices.
+
+As discussed in Section 6, the gradients
+of the loss function were derived using
+ordinary Jacobian matrices and the
+multivariable chain rule.
+
+For the first hidden layer, the Jacobian
+with respect to the vectorized transposed
+weight matrix has dimensions
+
+\[
+J_{z_1}(W^T)
+\in
+\mathbb{R}^{128\times100352}.
+\]
+
+Consequently, this Jacobian contains
+
+\begin{equation}
+	128\times100352=12845056
+\end{equation}
+
+entries.
+
+If stored using 64-bit floating-point
+numbers, the memory required for this
+Jacobian alone is approximately
+
+\[
+98\text{ MiB}.
+\]
+
+The explicit construction of such large
+matrices introduces substantial memory
+requirements and computational overhead.
+
+Furthermore, many entries of these
+Jacobians are zero, meaning that
+the implementation stores numerous
+values that do not contribute directly
+to the gradient calculation.
+
+Although the Jacobian-based approach
+provides a mathematically transparent
+method of applying the multivariable
+chain rule, it is not computationally
+optimal for large neural networks.
+
+For example, the gradient with respect
+to the first weight matrix can be
+expressed directly as
+
+\begin{equation}
+	\nabla_W L=x\delta_1^T,
+\end{equation}
+
+where $\delta_1$ denotes the
+first hidden-layer error vector.
+
+This expression avoids explicitly
+constructing the full Jacobian.
+
+Nevertheless, the explicit Jacobian
+approach was retained in this project
+to investigate the mathematical
+relationship between multivariable
+differentiation and neural network
+backpropagation.
+
+A possible improvement would involve
+implementing the equivalent gradients
+using vector-Jacobian products or
+direct matrix operations, followed
+by a comparison of computational
+time and memory usage.
+
+
+\subsection{Experimental and Model Limitations}
+
+The neural network was evaluated
+primarily using classification accuracy.
+
+Although the model achieved approximately
+91.9\% accuracy on the MNIST test dataset,
+this metric does not fully characterize
+its classification performance.
+
+For example, classification accuracy
+does not identify which digit classes
+are most frequently confused.
+
+A confusion matrix could provide
+additional information about the
+distribution of classification errors.
+
+Furthermore, the network architecture
+and optimization hyperparameters were
+not subjected to an extensive
+hyperparameter search.
+
+The architecture
+
+\[
+784\longrightarrow128\longrightarrow64
+\longrightarrow10
+\]
+
+was used throughout the main experiment,
+with a fixed learning rate and
+mini-batch size.
+
+Consequently, the results do not
+establish that the selected architecture
+or training configuration is optimal.
+
+Additionally, the final parameter
+checkpoint was retained after evaluating
+its performance on the test dataset.
+
+If test performance influenced the
+selection of the checkpoint, this
+introduces a potential source of
+selection bias.
+
+A more rigorous experimental procedure
+would select hyperparameters and
+checkpoints using the validation dataset,
+while reserving the test dataset
+for final evaluation.
+
+Future investigations could therefore
+include systematic hyperparameter
+experiments, confusion-matrix analysis,
+numerical gradient checking, and
+comparisons with more computationally
+efficient backpropagation implementations.
+
+These improvements would provide
+a more comprehensive assessment of
+both the mathematical implementation
+and the predictive performance
+of the neural network.
+
+
+\section{Conclusion}
+
+This undergraduate project investigated the mathematical
+foundations and computational implementation of a deep
+feedforward neural network for handwritten digit
+recognition.
+
+The neural network was developed from scratch using
+Python and NumPy, with an architecture consisting of
+784 input neurons, two hidden layers containing
+128 and 64 neurons respectively, and an output layer
+containing 10 neurons corresponding to the digit
+classes from 0 to 9.
+
+The mathematical framework was developed using
+multivariable calculus, Jacobian matrices, and
+gradient-based optimization.
+
+In particular, the backpropagation procedure was
+derived using ordinary Jacobian matrices and the
+multivariable chain rule.
+
+By vectorizing matrix-valued parameters, the
+derivatives could be expressed using familiar
+techniques from multivariable differentiation.
+The resulting gradients were subsequently reshaped
+into the dimensions of their corresponding
+weight matrices.
+
+This approach provided a direct connection
+between the theoretical mathematical derivations
+and their numerical implementation.
+
+The neural network was trained using mini-batch
+Stochastic Gradient Descent with a mini-batch
+size of 200 observations and a learning rate
+of 0.1.
+
+The resulting model achieved approximately
+91.9\% classification accuracy on the MNIST
+test dataset.
+
+This result demonstrates that the implemented
+training procedure was capable of producing
+a functional handwritten digit classifier
+without relying on automatic differentiation
+frameworks or pre-built neural network
+training algorithms.
+
+The trained parameters were subsequently
+integrated into a Streamlit web application,
+allowing users to upload handwritten digit
+images and obtain predictions.
+
+Nevertheless, several limitations were
+identified during the investigation.
+
+The explicit construction of Jacobian
+matrices introduces substantial computational
+and memory requirements, particularly for
+high-dimensional parameter matrices.
+
+Furthermore, the use of mini-batch SGD
+introduces variance into the gradient
+estimation procedure, while differences
+between the training distribution and
+user-provided handwritten images may
+affect classification performance.
+
+Future work could investigate more
+computationally efficient gradient
+calculations, alternative neural network
+architectures, improved preprocessing
+procedures, and systematic
+hyperparameter optimization.
+
+Overall, this project demonstrates
+the application of mathematical concepts
+from linear algebra, multivariable calculus,
+and numerical optimization to the
+construction and training of a neural network.
+
+The investigation provides a foundation
+for further study of mathematical
+optimization methods and the theoretical
+properties of machine learning algorithms.
+
+	
+
+
+\begin{thebibliography}{9}
+\bibitem{lecun1998}
+Y. LeCun, L. Bottou, Y. Bengio, and P. Haffner,
+``Gradient-based learning applied to document recognition,''
+\textit{Proceedings of the IEEE}, vol. 86, no. 11, pp. 2278--2324, 1998.
+
+\bibitem{rumelhart1986}
+D. E. Rumelhart, G. E. Hinton, and R. J. Williams,
+``Learning representations by back-propagating errors,''
+\textit{Nature}, vol. 323, pp. 533--536, 1986.
+
+\bibitem{he2015}
+K. He, X. Zhang, S. Ren, and J. Sun,
+``Delving deep into rectifiers: Surpassing human-level performance on ImageNet classification,''
+\textit{Proceedings of the IEEE International Conference on Computer Vision}, pp. 1026--1034, 2015.
+
+\bibitem{bottou2010}
+L. Bottou,
+``Large-scale machine learning with stochastic gradient descent,''
+\textit{Proceedings of COMPSTAT 2010}, pp. 177--186, 2010.
+\end{thebibliography}
+
+\end{document}
